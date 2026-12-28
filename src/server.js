@@ -1,40 +1,67 @@
-const express = require("express");
+const { loadConfig } = require("./config");
+const { createApp } = require("./app");
 
-const app = express();
-const port = Number(process.env.PORT || 3000);
-const serviceName = process.env.SERVICE_NAME || "dockerized-node-backend";
+const config = loadConfig();
+let ready = true;
+let shuttingDown = false;
 
-app.use(express.json());
+function log(stream, level, message, details = {}) {
+  if (config.logLevel === "silent") {
+    return;
+  }
+  stream.write(
+    `${JSON.stringify({ timestamp: new Date().toISOString(), level, service: config.serviceName, message, ...details })}\n`
+  );
+}
 
-app.get("/", (_req, res) => {
-  res.json({
-    service: serviceName,
-    message: "Dockerized Node.js API is running",
-    endpoints: ["/health", "/api/info"]
+const app = createApp(config, { isReady: () => ready });
+
+const server = app.listen(config.port, "0.0.0.0", () => {
+  log(process.stdout, "info", "Server started", {
+    port: config.port,
+    environment: config.nodeEnv,
+    version: config.appVersion
   });
 });
 
-app.get("/health", (_req, res) => {
-  res.status(200).json({
-    status: "healthy",
-    service: serviceName,
-    timestamp: new Date().toISOString()
+function shutdown(signal, exitCode = 0) {
+  if (shuttingDown) {
+    return;
+  }
+  shuttingDown = true;
+  ready = false;
+
+  log(process.stdout, "info", "Graceful shutdown initiated", { signal });
+
+  const forceExitTimer = setTimeout(() => {
+    log(process.stderr, "error", "Forced shutdown after timeout elapsed", {
+      timeoutMs: config.shutdownTimeoutMs
+    });
+    process.exit(1);
+  }, config.shutdownTimeoutMs);
+  forceExitTimer.unref();
+
+  server.close((err) => {
+    clearTimeout(forceExitTimer);
+    if (err) {
+      log(process.stderr, "error", "Error while closing server", { error: err.message });
+      process.exit(1);
+    }
+    log(process.stdout, "info", "Server closed cleanly");
+    process.exit(exitCode);
   });
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM", 0));
+process.on("SIGINT", () => shutdown("SIGINT", 0));
+
+process.on("uncaughtException", (err) => {
+  log(process.stderr, "error", "Uncaught exception", { error: err.message });
+  shutdown("uncaughtException", 1);
 });
 
-app.get("/api/info", (_req, res) => {
-  res.json({
-    name: serviceName,
-    runtime: "Node.js",
-    containerized: true,
-    purpose: "Demonstrate a small REST API packaged with Docker"
-  });
-});
-
-app.use((_req, res) => {
-  res.status(404).json({ error: "Route not found" });
-});
-
-app.listen(port, "0.0.0.0", () => {
-  console.log(`${serviceName} listening on port ${port}`);
+process.on("unhandledRejection", (reason) => {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  log(process.stderr, "error", "Unhandled promise rejection", { error: message });
+  shutdown("unhandledRejection", 1);
 });

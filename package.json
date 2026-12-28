@@ -2,10 +2,14 @@
   "name": "dockerized-node-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "A small containerized Node.js REST API portfolio project",
+  "description": "A small containerized Node.js REST API portfolio project for Docker and Kubernetes",
   "main": "src/server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "test": "node --test"
   },
   "dependencies": {
     "express": "^4.21.2"
