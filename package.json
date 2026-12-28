@@ -1,0 +1,13 @@
+{
+  "name": "dockerized-node-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A small containerized Node.js REST API portfolio project",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
